@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useCallback, Suspense, useMemo } from 'rea
 import { Canvas, useFrame } from '@react-three/fiber'
 import { Html, OrthographicCamera, useTexture, OrbitControls, Environment, Text, RoundedBox, MeshTransmissionMaterial} from '@react-three/drei'
 import { CoverPolaroidGhost, BinderRings, BookGroup, CoverOverlay, ImagePlane, PlasticOverlay, Page, PreviewFilmStrip, AuraOrb } from '../components/BookComponents'
+import { FadeImage } from '../components/FadeImage'
 
 
 import * as THREE from 'three'
@@ -1574,7 +1575,8 @@ function startDrip(index: number) {
                   '0 0 26px 10px rgba(255, 255, 255, 0.35)',
               }}
             >
-              <img
+              <FadeImage
+                fadeMs={1200}
                 src={image0.isMock ? image0.data : `data:image/png;base64,${image0.data}`}
                 alt=""
                 style={{
@@ -2166,7 +2168,9 @@ function startDrip(index: number) {
             cover step. */}
         <div className="absolute inset-0 z-10" style={{
           filter: step === 'cover' ? 'none' : 'blur(10px) saturate(0.95)',
-          transition: 'filter 1.2s ease',
+          // Eases in as the white sheet lifts, so the album arrives rather than appears.
+          opacity: sceneReady ? 1 : 0,
+          transition: 'filter 1.2s ease, opacity 1.4s ease',
           // Promote to its own GPU layer so the blurred frame isn't re-rasterised on
           // every Three.js paint (GentleSway keeps the canvas continuously dirty).
           willChange: 'filter',
@@ -2434,7 +2438,8 @@ function startDrip(index: number) {
             transition: 'opacity 0.22s ease',
           }}>
             <div style={{ position: 'relative', width: '820px', height: '580px' }}>
-              <img
+              <FadeImage
+                fadeMs={600}
                 src={image0.isMock ? image0.data : `data:image/png;base64,${image0.data}`}
                 style={{ width: '820px', height: '580px', objectFit: 'cover', display: 'block' }}
               />

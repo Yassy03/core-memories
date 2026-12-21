@@ -3,7 +3,8 @@
 import { useEffect, useState, Suspense, useMemo } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { OrthographicCamera, Environment, Html } from '@react-three/drei'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useRouter } from 'next/navigation'
+import { FadeImage } from '../components/FadeImage'
 import * as THREE from 'three'
 import { BinderRings, BookGroup, CoverOverlay } from '../components/BookComponents'
 import { ESSAY } from './essay'
@@ -120,11 +121,9 @@ function AlbumDropShadow({ position = [0, -3.4, -0.5] as [number, number, number
 
 function ComparativeStudyContent() {
   const router = useRouter()
-  const searchParams = useSearchParams()
-  // ?bg=... is forwarded by the landing page so this route renders the SAME
-  // blurred thumbnail backdrop the user just saw — no second fetch, no swap.
-  // Null if the page was loaded directly without coming from the landing page.
-  const backgroundUrl = searchParams.get('bg')
+  // Same backdrop as the landing page, so the move between them reads as continuous.
+  // (This used to arrive as a ?bg= query string, which cluttered the address.)
+  const backgroundUrl = '/background.png'
   // Continuous white-sheet transition with the landing page. The sheet stays
   // opaque until SceneReadySignal fires (= Canvas Suspense has resolved its
   // textures/HDR), so the user never sees a half-loaded scene through the fade.
@@ -172,7 +171,7 @@ function ComparativeStudyContent() {
       `}</style>
 
       {/* Blurred-thumbnail backdrop — same recipe as the landing page, only the
-          source URL is forwarded via ?bg= rather than fetched again. Sits at
+          same file the landing page uses, so it is already in the browser's cache. Sits at
           zIndex 0 behind the canvas and the white sheet. */}
       {backgroundUrl && (
         <div
@@ -184,7 +183,8 @@ function ComparativeStudyContent() {
             zIndex: 0,
           }}
         >
-          <img
+          <FadeImage
+            fadeMs={1400}
             src={backgroundUrl}
             alt=""
             crossOrigin="anonymous"
@@ -222,7 +222,12 @@ function ComparativeStudyContent() {
           tint exactly mirror the landing-page album. The two inner leaves are
           rendered as <Html transform> overlays so the essay can use native CSS
           overflow scrolling. */}
-      <div style={{ position: 'fixed', inset: 0 }}>
+      {/* Eases in with the white sheet rather than being revealed fully-formed. */}
+      <div style={{
+        position: 'fixed', inset: 0,
+        opacity: sceneReady ? 1 : 0,
+        transition: 'opacity 1.4s ease',
+      }}>
         <Canvas gl={{ alpha: true }}>
           <Suspense fallback={null}>
             {/* Mounts the moment textures/HDR finish loading — flips sceneReady

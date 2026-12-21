@@ -4,6 +4,8 @@ import { useState, Suspense, useRef, useMemo, useEffect } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import { OrthographicCamera, Environment } from '@react-three/drei'
 import { useRouter } from 'next/navigation'
+import { FadeImage } from './components/FadeImage'
+import { rememberTint } from '@/lib/tint'
 import * as THREE from 'three'
 import { BinderRings, BookGroup, CoverOverlay, Page } from './components/BookComponents'
 import { Frame } from './components/Frame'
@@ -186,13 +188,14 @@ export default function IntroPage() {
   }, [])
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null)
   // Static background — always /background.png. The previous random-thumbnail fetch was
-  // removed: landing always uses the same backdrop now. The state is kept as a const so the
-  // existing render conditions (`backgroundUrl &&`) and the ?bg= URL forwarded to
-  // /comparative-study continue to work without other code changes.
+  // removed: the landing always uses the same backdrop now, and so does the essay page.
   const backgroundUrl = '/background.png'
 
-  function navigateTo(href: string) {
+  // `tint` is carried in sessionStorage rather than in the address, so the next page
+  // keeps the colour of the album that was clicked without a ?tint= in its URL.
+  function navigateTo(href: string, tint?: string) {
     if (fadingOut) return
+    if (tint) rememberTint(tint)
     setFadingOut(true)
     // Match the white-sheet transition duration so we route at peak white — no choppy hot-swap.
     setTimeout(() => router.push(href), 1200)
@@ -209,7 +212,7 @@ export default function IntroPage() {
       // Forward the random-thumbnail URL the landing page has already loaded so
       // /comparative-study renders the SAME blurred backdrop — no second fetch,
       // no jarring swap between routes. Omitted if the URL hasn't resolved yet.
-      onClick: () => navigateTo(`/comparative-study${backgroundUrl ? `?bg=${encodeURIComponent(backgroundUrl)}` : ''}`),
+      onClick: () => navigateTo('/comparative-study'),
       clickX: -380,
       clickWidth: 300,
       isCenter: false,
@@ -219,7 +222,7 @@ export default function IntroPage() {
       color: albumColors[1],
       position: [0, -0.5, 0.3] as [number, number, number],
       scale: 0.75,
-      onClick: () => navigateTo(`/explore?tint=${encodeURIComponent(albumColors[1])}`),
+      onClick: () => navigateTo('/explore', albumColors[1]),
       clickX: 0,
       clickWidth: 460,
       isCenter: true,
@@ -229,7 +232,7 @@ export default function IntroPage() {
       color: albumColors[2],
       position: [3.8, -0.9, -1.5] as [number, number, number],
       scale: 0.55,
-      onClick: () => navigateTo(`/library?tint=${encodeURIComponent(albumColors[2])}`),
+      onClick: () => navigateTo('/library', albumColors[2]),
       clickX: 380,
       clickWidth: 300,
       isCenter: false,
@@ -291,7 +294,8 @@ export default function IntroPage() {
             overflow: 'hidden',
             zIndex: 0,
           }}>
-            <img
+            <FadeImage
+              fadeMs={1400}
               src={backgroundUrl}
               alt=""
               crossOrigin="anonymous"

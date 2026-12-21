@@ -4,9 +4,11 @@ import { useRef, useState, useEffect, useMemo, Suspense } from 'react'
 import { Canvas, useFrame } from '@react-three/fiber'
 import { Environment, OrthographicCamera } from '@react-three/drei'
 import * as THREE from 'three'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useRouter } from 'next/navigation'
 import { BinderRings, BookGroup, CoverOverlay, Page } from '../components/BookComponents'
 import { smallImage } from '@/lib/img'
+import { recallTint } from '@/lib/tint'
+import { FadeImage } from '../components/FadeImage'
 
 type Album = {
   id: number
@@ -154,8 +156,10 @@ function BackButton({ tintColor, onClick, hidden }: { tintColor: string; onClick
 
 function CollectiveLibraryContent() {
   const router = useRouter()
-  const searchParams = useSearchParams()
-  const [tintColor] = useState(() => searchParams.get('tint') ?? PALETTE[Math.floor(Math.random() * PALETTE.length)])
+  // Fixed colour on the first frame (so server and browser agree), then the tint of the
+  // album the visitor clicked on the landing page. Hidden behind the white sheet.
+  const [tintColor, setTintColor] = useState(PALETTE[0])
+  useEffect(() => { setTintColor(recallTint(PALETTE)) }, [])
   const [albums, setAlbums] = useState<Album[]>([])
   const [loading, setLoading] = useState(true)
   const [currentLeafIndex, setCurrentLeafIndex] = useState(0)
@@ -171,6 +175,16 @@ function CollectiveLibraryContent() {
   // for `mounted` to flip on the client guarantees the 3D scene only initialises in the browser.
   const [mounted, setMounted] = useState(false)
   useEffect(() => { setMounted(true) }, [])
+
+  // True once the albums have arrived AND the 3D scene has drawn: drives both the white
+  // sheet lifting and the album fading in, so the two happen as one movement.
+  const contentReady = sceneReady && !loading
+  // Only admit to loading if it takes long enough to notice.
+  const [slowLoad, setSlowLoad] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setSlowLoad(true), 1200)
+    return () => clearTimeout(t)
+  }, [])
 
   // 5s safety timeout — force-lifts the white sheet if either sceneReady or loading hangs
   // (Modal/Supabase outage, asset 404, etc.). Without this, an outage strands users on a
@@ -313,7 +327,8 @@ function CollectiveLibraryContent() {
           overflow: 'hidden',
           zIndex: 0,
         }}>
-          <img
+          <FadeImage
+            fadeMs={1400}
             src={backgroundUrl}
             alt=""
             crossOrigin="anonymous"
@@ -333,20 +348,14 @@ function CollectiveLibraryContent() {
       {/* Back-to-landing affordance — translucent plastic button echoing the cover material. */}
       <BackButton tintColor={tintColor} onClick={goHome} hidden={fadingOut} />
 
-      {loading && (
-        <div style={{
-          position: 'fixed', inset: 0, display: 'flex',
-          alignItems: 'center', justifyContent: 'center',
-          fontFamily: "'coral-pixels', sans-serif", fontSize: '24px', fontWeight: 600,
-          color: 'rgba(90, 88, 85, 0.55)', letterSpacing: '0.08em',
-        }}>
-          loading albums...
-        </div>
-      )}
 
+
+      {/* The album itself eases in as the white sheet lifts, rather than being revealed
+          fully-formed behind it — which read as the book "appearing" a second after load. */}
       <div style={{
         position: 'fixed', inset: 0,
-        opacity: fadingOut ? 0 : 1, transition: 'opacity 1.2s ease',
+        opacity: fadingOut || !contentReady ? 0 : 1,
+        transition: 'opacity 1.4s ease',
       }}>
         {mounted && (
         <Canvas
@@ -561,7 +570,8 @@ function CollectiveLibraryContent() {
                               '0 0 28px 18px rgba(255, 255, 255, 1),' +
                               '0 0 50px 24px rgba(255, 255, 255, 0.9)',
                           }}>
-                            <img
+                            <FadeImage
+                              fadeMs={1100}
                               src={photo}
                               alt=""
                               // If the small version can't be made, fall back to the original.
@@ -697,7 +707,7 @@ function CollectiveLibraryContent() {
           coral-pixels 38px, white halo text-shadow, softPulse animation, color rgba(58,56,53,0.78).
           Top: 5% — sits above the album so the bottom area stays clear of clutter (the album's
           response + attribution text already lives down there). */}
-      {currentLeafIndex === 0 && !loading && (
+      {currentLeafIndex === 0 && (
         <div style={{
           position: 'fixed', top: '5%', left: '50%', transform: 'translateX(-50%)',
           fontFamily: "'coral-pixels', sans-serif",
@@ -711,8 +721,8 @@ function CollectiveLibraryContent() {
           pointerEvents: 'none',
           whiteSpace: 'nowrap',
           zIndex: 12,
-          opacity: fadingOut ? 0 : 1,
-          transition: 'opacity 1.2s ease',
+          opacity: fadingOut || !contentReady ? 0 : 1,
+          transition: 'opacity 1.4s ease',
           animation: 'softPulse 1.3s ease-in-out infinite',
         }}>
           (press arrows to navigate)
@@ -729,6 +739,21 @@ function CollectiveLibraryContent() {
         transition: 'opacity 1.2s ease',
         zIndex: 2147483647,
       }} />
+
+      {/* Shown over the white sheet, and only if the wait runs past half a second, so a
+          quick load doesn't flash a message. Fades both ways. */}
+      <div style={{
+        position: 'fixed', inset: 0, display: 'flex',
+        alignItems: 'center', justifyContent: 'center',
+        fontFamily: "'coral-pixels', sans-serif", fontSize: '24px', fontWeight: 600,
+        color: 'rgba(90, 88, 85, 0.55)', letterSpacing: '0.08em',
+        pointerEvents: 'none',
+        zIndex: 2147483647,
+        opacity: loading && slowLoad && !fadingOut ? 1 : 0,
+        transition: 'opacity 0.7s ease',
+      }}>
+        loading albums...
+      </div>
     </>
   )
 }

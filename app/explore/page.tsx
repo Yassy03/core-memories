@@ -5,7 +5,9 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { ScrollControls, useScroll, Environment, Html, RoundedBox, useTexture } from '@react-three/drei'
 import * as THREE from 'three'
 import { smallImage } from '@/lib/img'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { recallTint } from '@/lib/tint'
+import { FadeImage } from '../components/FadeImage'
+import { useRouter } from 'next/navigation'
 
 const PALETTE = ['#B5614F', '#4A314D', '#7090B8', '#9EBF8A', '#A88DA8', '#C8A49E', '#6A9688', '#C4AD6A', '#9A6F3A']
 
@@ -477,6 +479,9 @@ function WallImage({ url, position, rotationY }: {
   rotationY: number
 }) {
   const [texture, setTexture] = useState<THREE.Texture | null>(null)
+  // Ramps 0 → 1 over the first ~0.7s after the photo's texture arrives, so a frame
+  // further down the corridor eases in rather than blinking on.
+  const appearRef = useRef(0)
   const overlayTex = useMemo(() => createInnerShadowTexture(), [])
   const meshRef = useRef<THREE.Mesh>(null)
   const overlayRef = useRef<THREE.Mesh>(null)
@@ -492,7 +497,8 @@ function WallImage({ url, position, rotationY }: {
     // linear ramp ((dist - 2) / 8), so the image eases in/out instead of stepping
     // linearly between invisible and fully present.
     const fade = THREE.MathUtils.smoothstep(dist, 2, 10)
-    const imageOpacity = baseOpacity * fade
+    appearRef.current = Math.min(1, appearRef.current + delta * 1.4)
+    const imageOpacity = baseOpacity * fade * appearRef.current
     // Hide the inner-shadow overlay entirely if this frame sits behind any other frame
     // from the camera's POV — i.e. there exists another frame with z strictly between
     // this one's z and the camera's z.
@@ -992,8 +998,10 @@ function ScrollScene({ images, onScrollProgress, typingLockRef, scrollArmedRef }
 
 function ExploreContent() {
   const router = useRouter()
-  const searchParams = useSearchParams()
-  const [tintColor] = useState(() => searchParams.get('tint') ?? PALETTE[Math.floor(Math.random() * PALETTE.length)])
+  // Start on a fixed colour so the server and browser draw the same first frame, then
+  // pick up the tint of the album the visitor clicked. The white sheet covers the swap.
+  const [tintColor, setTintColor] = useState(PALETTE[0])
+  useEffect(() => { setTintColor(recallTint(PALETTE)) }, [])
   const [images, setImages] = useState<string[]>([])
   const [showFindOut, setShowFindOut] = useState(false)
   const [findOutHovered, setFindOutHovered] = useState(false)
@@ -1049,7 +1057,7 @@ function ExploreContent() {
     // Wait for the full white-sheet fade-in (1.2s, matching the album page's loadFadingIn
     // fade-out duration) before navigating, so the handoff is page → white → page.
     setTimeout(() => {
-      router.push(`/album?tint=${encodeURIComponent(tintColor)}`)
+      router.push('/album')
     }, 1200)
   }
 
@@ -1097,7 +1105,8 @@ function ExploreContent() {
           overflow: 'hidden',
           zIndex: 0,
         }}>
-          <img
+          <FadeImage
+            fadeMs={1400}
             src={backgroundUrl}
             alt=""
             crossOrigin="anonymous"
@@ -1114,7 +1123,12 @@ function ExploreContent() {
         </div>
       )}
 
-      <div style={{ position: 'fixed', inset: 0 }}>
+      {/* Eases in with the white sheet rather than being revealed fully-formed. */}
+      <div style={{
+        position: 'fixed', inset: 0,
+        opacity: fadingIn ? 0 : 1,
+        transition: 'opacity 1.4s ease',
+      }}>
         <Canvas
           // rotation: [0, 0, 0] is REQUIRED. @react-three/fiber v9 auto-calls
           // camera.lookAt(0, 0, 0) on the default camera when no rotation prop is
