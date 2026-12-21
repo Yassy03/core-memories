@@ -4,6 +4,7 @@ import { useRef, useState, useEffect, useMemo, Suspense } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { ScrollControls, useScroll, Environment, Html, RoundedBox, useTexture } from '@react-three/drei'
 import * as THREE from 'three'
+import { smallImage } from '@/lib/img'
 import { useRouter, useSearchParams } from 'next/navigation'
 
 const PALETTE = ['#B5614F', '#4A314D', '#7090B8', '#9EBF8A', '#A88DA8', '#C8A49E', '#6A9688', '#C4AD6A', '#9A6F3A']
@@ -513,7 +514,7 @@ function WallImage({ url, position, rotationY }: {
   })
 
   useEffect(() => {
-    new THREE.TextureLoader().load(url, tex => {
+    const onLoad = (tex: THREE.Texture) => {
       tex.colorSpace = THREE.SRGBColorSpace
       const frameAspect = IMG_FRAME_W / IMG_FRAME_H
       const img = tex.image as { width: number; height: number }
@@ -526,7 +527,11 @@ function WallImage({ url, position, rotationY }: {
         tex.offset.set(0, (1 - imgAspect / frameAspect) / 2)
       }
       setTexture(tex)
-    })
+    }
+    // Load the small WebP version first (about a tenth of the download); if that fails,
+    // fall back to the original PNG.
+    const loader = new THREE.TextureLoader()
+    loader.load(smallImage(url, 1080), onLoad, undefined, () => loader.load(url, onLoad))
   }, [url])
 
   if (!texture) return null

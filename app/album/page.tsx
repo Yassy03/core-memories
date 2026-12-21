@@ -396,6 +396,7 @@ export default function CoreMemories() {
   const [step, setStep]           = useState<Step>('name')
   const [nameInput, setNameInput] = useState('')
   const [bdayInput, setBdayInput] = useState('')
+  const [bdayError, setBdayError] = useState(false)
   const [userName, setUserName]   = useState('')
   const [birthYear, setBirthYear] = useState('')
   const TINT_PALETTE = ['#B5614F','#4A314D','#7090B8','#9EBF8A','#A88DA8','#C8A49E','#6A9688','#C4AD6A','#9A6F3A']
@@ -440,6 +441,10 @@ export default function CoreMemories() {
   const inputRef = useRef<HTMLInputElement>(null)
 
   const [currentLeafIndex, setCurrentLeafIndex] = useState(0)
+  // Furthest leaf the visitor may turn to right now (updated every render, further down,
+  // once the leaf list exists). Stops the arrow keys running past the last page, and
+  // stops anyone reaching the response page before there is an image to respond to.
+  const maxLeafRef = useRef(1)
   // Center-screen navigation hint — visible while the cover is closed, fades out
   // once the user makes their first nav action (arrow key OR click through the cover).
   const [hintFading, setHintFading] = useState(false)
@@ -627,9 +632,15 @@ useEffect(() => {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (step !== 'cover') return
-      if (e.key === 'ArrowRight') setCurrentLeafIndex(p => p + 1)
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+      // While the visitor is typing, the arrow keys move the text cursor. They must not
+      // also turn the page (this used to flip the album mid-sentence).
+      const el = e.target as HTMLElement | null
+      const typing = !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') && !(el as HTMLTextAreaElement).readOnly
+      if (typing) return
+      if (e.key === 'ArrowRight') setCurrentLeafIndex(p => Math.min(p + 1, maxLeafRef.current))
       if (e.key === 'ArrowLeft')  setCurrentLeafIndex(p => Math.max(p - 1, 0))
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') setHintFading(true)
+      setHintFading(true)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -655,14 +666,18 @@ useEffect(() => {
     if (!nameInput.trim()) return
     setUserName(nameInput.trim())
     setStep('birthday')
+    // Head start: switch the image GPU on now, so it is ready when the memory is submitted.
+    fetch('/api/warm', { method: 'POST' }).catch(() => {})
   }
 
   function submitBirthday() {
-    if (!bdayInput.trim()) return
-    const parts = bdayInput.trim().split(/[\/\-\.\s]+/)
-    let year = ''
-    parts.forEach(p => { if (p.length === 4 && !isNaN(Number(p))) year = p })
-    setBirthYear(year || bdayInput.trim())
+    // Must be a real four-digit year. Entries like "2" or "200" used to be saved as-is.
+    const year = Number(bdayInput.trim())
+    if (!/^\d{4}$/.test(bdayInput.trim()) || year < 1900 || year > new Date().getFullYear()) {
+      setBdayError(true)
+      return
+    }
+    setBirthYear(String(year))
     setStep('cover')
   }
 
@@ -693,10 +708,17 @@ useEffect(() => {
       }
 
       const jobId = genData.job_id
-      for (let i = 0; i < 60; i++) {
-        await new Promise(r => setTimeout(r, 1500))
-        const statusRes  = await fetch(`/api/status?job_id=${encodeURIComponent(jobId)}`)
-        const statusData = await statusRes.json()
+      // Up to 4 minutes: covers a cold GPU start, or queueing behind another visitor.
+      const deadline = Date.now() + 240000
+      while (Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, 1200))
+        let statusData
+        try {
+          const statusRes = await fetch(`/api/status?job_id=${encodeURIComponent(jobId)}`, { cache: 'no-store' })
+          statusData = await statusRes.json()
+        } catch {
+          continue // one dropped poll must not kill the whole generation
+        }
 
         if (index === 0) {
           if (typeof statusData.previewCount === 'number' &&
@@ -768,7 +790,10 @@ useEffect(() => {
             startDrip(index)
           } else if (payload.type === 'done') {
             setInterp(prev => ({ status: 'done', text: prev.text }))
-            if (index === 0) interpStreamDone0.current = true
+            if (index === 0) {
+              interpStreamDone0.current = true
+              if (!interpTyping0.current && interpQueue0.current.length === 0 && interpGate0.current) setInterp0TypingDone(true)
+            }
           } else if (payload.type === 'error') {
             setInterp({ status: 'error', text: '' })
           }
@@ -822,6 +847,7 @@ function startDrip(index: number) {
 
   async function handleSubmitAlbum() {
     if (submitStatus !== 'idle') return
+    if (image0.status !== 'done' || !image0.data) return // nothing to save yet
     setSubmitStatus('submitting')
   
   
@@ -857,6 +883,8 @@ function startDrip(index: number) {
     } catch (e) {
       console.error('Submit failed:', e)
       setSubmitStatus('error')
+      // Let the visitor try again instead of leaving the album stuck on the error.
+      setTimeout(() => setSubmitStatus('idle'), 3000)
     }
   }
 
@@ -914,9 +942,13 @@ function startDrip(index: number) {
   useEffect(() => {
     if (image0.status !== 'done') return
     if (currentLeafIndex !== 2) return
-    const t = setTimeout(() => setCurrentLeafIndex(3), 700)
+    // Wait until the interpretation has finished typing (plus a moment to read it).
+    // Generation is faster now, and turning the page mid-sentence would cut it off.
+    if (!interp0TypingDone && interp0.status !== 'error') return
+    const t = setTimeout(() => setCurrentLeafIndex(3), interp0.status === 'error' ? 700 : 2500)
     return () => clearTimeout(t)
-  }, [image0.status])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [image0.status, interp0TypingDone, interp0.status])
 
   // Type out the after-tape narration once the user submits, then open the interp gate
   // after a 2s pause so the leaf-2 interpretation can start dripping. SSE deltas accumulate
@@ -1260,6 +1292,33 @@ function startDrip(index: number) {
           </div>
         )}
 
+        {/* Interpretation — types out on the LEFT page under the tape, in the spot the
+            narration fades out of. It used to sit at the bottom of the right page, where
+            the third row of preview photos ran into it. */}
+        {isSubmitted && index === 0 && interp0.text.length > 0 && (
+          <div style={{
+            position: 'absolute',
+            top: '70%',
+            left: '55%',
+            transform: 'translateX(-50%)',
+            width: '330px',
+            textAlign: 'left',
+            zIndex: 2,
+            fontFamily: "'coral-pixels', sans-serif",
+            fontWeight: 600,
+            fontSize: '16px',
+            lineHeight: '1.35',
+            color: 'rgba(90, 88, 85, 0.7)',
+            letterSpacing: '0.01em',
+            textShadow:
+              '0px -2px 2px rgba(0,0,0,0.2),' +
+              ' 0px 3px 5px rgba(255,255,255,1)',
+            pointerEvents: 'none',
+          }}>
+            {interp0.text}
+          </div>
+        )}
+
         {/* Textarea — sits below the tape (now at 50%) to maintain the "input rests on tape"
             visual relationship. The whole middle block shifted down to follow the tape. */}
         <div style={{
@@ -1419,8 +1478,36 @@ function startDrip(index: number) {
       paperTexturePath: '/placeholders/backing.png',
       paperTextureRotation: Math.PI / 2,
       front: <div style={{ position: 'relative', width: '100%', height: '100%' }}><LeafFrontEdges /></div>,
-      back:  <div style={{ position: 'relative', width: '100%', height: '100%' }}><LeafBackEdges /></div>,
-      children3d: <PreviewFilmStrip frames={previews0} sceneTyped={interp0.text} loading={image0.status !== 'idle' && previews0.length === 0} xCenter={2.8} pageWidth={5.5}
+      // Left page of the final-image spread: the scene description types out here, beside
+      // the photo. It used to sit under the photo and grew upward over it when long.
+      back: (
+        <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+          <LeafBackEdges />
+          {currentLeafIndex === 3 && typedSceneDesc && (
+            <div style={{
+              position: 'absolute',
+              top: '50%',
+              left: '55%',
+              transform: 'translate(-50%, -50%)',
+              width: '300px',
+              textAlign: 'left',
+              fontFamily: "'coral-pixels', sans-serif",
+              fontWeight: 600,
+              fontSize: '18px',
+              lineHeight: '1.4',
+              color: 'rgba(90, 88, 85, 0.7)',
+              letterSpacing: '0.01em',
+              textShadow:
+                '0px -2px 2px rgba(0,0,0,0.2),' +
+                ' 0px 3px 5px rgba(255,255,255,1)',
+              pointerEvents: 'none',
+            }}>
+              {typedSceneDesc}
+            </div>
+          )}
+        </div>
+      ),
+      children3d: <PreviewFilmStrip frames={previews0} sceneTyped="" loading={image0.status === 'generating' && previews0.length === 0} xCenter={2.8} pageWidth={5.5}
         onCardHover={card => {
           if (currentLeafIndex !== 2) return
           if (unhoverTimer.current) clearTimeout(unhoverTimer.current)
@@ -1507,32 +1594,6 @@ function startDrip(index: number) {
                   'inset 11px 10px 18px 0 rgba(0,0,0,0.38),' +
                   'inset -4px -3px 10px 0 rgba(0,0,0,0.12)',
               }} />
-            </div>
-          )}
-
-          {/* Scene caption — coral-pixels, 20px, embossed. Anchored bottom-center via left:50%
-              + translateX(-50%) so the text block is truly centered on the leaf's x-axis.
-              Uses typedSceneDesc (typewriter typeout) instead of sceneDesc0 directly so the
-              caption types out when the user reaches leaf-3. */}
-          {typedSceneDesc && (
-            <div style={{
-              position: 'absolute',
-              bottom: '8%',
-              left: 'calc(50% - 35px)',
-              transform: 'translateX(-50%)',
-              width: '320px',
-              textAlign: 'center',
-              fontFamily: "'coral-pixels', sans-serif",
-              fontWeight: 600,
-              fontSize: '16px',
-              lineHeight: '1.35',
-              color: 'rgba(90, 88, 85, 0.7)',
-              letterSpacing: '0.01em',
-              textShadow:
-                '0px -2px 2px rgba(0,0,0,0.2),' +
-                ' 0px 3px 5px rgba(255,255,255,1)',
-            }}>
-              {typedSceneDesc}
             </div>
           )}
         </div>
@@ -1670,6 +1731,15 @@ function startDrip(index: number) {
     // leaf-5 and leaf-6 removed
   
   ]
+
+  // Furthest leaf the visitor can turn to right now:
+  //   memory not submitted yet → the memory page; generating → the image page;
+  //   image finished → the whole album.
+  maxLeafRef.current =
+    image0.status === 'idle' ? 2 :
+    image0.status === 'done' ? bookLeaves.length - 1 :
+    3
+
 
   return (
     <>
@@ -1995,13 +2065,18 @@ function startDrip(index: number) {
                     ref={inputRef}
                     className="input-field"
                     value={bdayInput}
-                    onChange={e => setBdayInput(e.target.value.replace(/\D/g, ''))}
+                    onChange={e => { setBdayInput(e.target.value.replace(/\D/g, '')); setBdayError(false) }}
                     onKeyDown={e => e.key === 'Enter' && submitBirthday()}
                     placeholder="yyyy"
                     autoComplete="off"
                     inputMode="numeric"
                     maxLength={4}
                   />
+                  {bdayError && (
+                    <span className="input-label" style={{ fontSize: '12px', opacity: 0.7, marginTop: '8px' }}>
+                      please enter a four-digit year, e.g. 1999
+                    </span>
+                  )}
                 </div>
               </div>
             )}
@@ -2157,7 +2232,7 @@ function startDrip(index: number) {
                         if (currentLeafIndex !== 3) return
                         setImageHoverVisible(false)
                       } : undefined}
-                      onTurnNext={() => setCurrentLeafIndex(index + 1)}
+                      onTurnNext={() => setCurrentLeafIndex(Math.min(index + 1, maxLeafRef.current))}
                       onTurnBack={() => setCurrentLeafIndex(prev => prev - 1)}
                       clickAnywhereToTurn
                     />
@@ -2218,6 +2293,30 @@ function startDrip(index: number) {
             animation: 'softPulse 1.3s ease-in-out infinite',
           }}>
             hit enter to submit
+          </div>
+        )}
+
+        {/* Generation failed — say so and offer a retry. Previously a failure left the page
+            on the loading text forever with no way forward. */}
+        {(currentLeafIndex === 2 || currentLeafIndex === 3) && image0.status === 'error' && (
+          <div
+            onClick={() => generateImage(0, memory0)}
+            style={{
+              position: 'fixed', bottom: '6%', left: '50%', transform: 'translateX(-50%)',
+              fontFamily: "'coral-pixels', sans-serif",
+              fontSize: '32px',
+              letterSpacing: '0.08em',
+              color: 'rgba(180, 80, 80, 0.85)',
+              textShadow:
+                '0 0 8px rgba(255,255,255,1),' +
+                ' 0 0 18px rgba(255,255,255,0.85),' +
+                ' 0 0 40px rgba(255,255,255,0.6)',
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+              zIndex: 12,
+            }}
+          >
+            the image didn&apos;t develop — click to try again
           </div>
         )}
 

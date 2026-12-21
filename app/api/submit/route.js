@@ -7,10 +7,17 @@ export async function POST(request) {
     const supabase = getSupabase()
     const { userName, birthYear, memoryText, interpretationText, responseText, sceneDescription, tintColor, imageData, thumbnailData } = await request.json()
 
+    if (!imageData || typeof imageData !== 'string' || !userName || !memoryText) {
+      return Response.json({ error: 'Missing image, name or memory' }, { status: 400 })
+    }
+
     // convert base64 directly to buffer — no Modal fetch needed
     const imageBuffer = Buffer.from(imageData, 'base64')
 
-    const filename = `${Date.now()}-${userName.replace(/\s+/g, '_')}.png`
+    // Storage file names only allow plain characters: names with accents, slashes or
+    // emoji used to make the upload fail. The real name is still saved in the database.
+    const safeName = String(userName).normalize('NFKD').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'visitor'
+    const filename = `${Date.now()}-${safeName}.png`
     const { error: uploadError } = await supabase.storage
       .from('album-images')
       .upload(filename, imageBuffer, { contentType: 'image/png' })
@@ -28,7 +35,7 @@ export async function POST(request) {
     // the landing page can pick a random one as its background.
     if (thumbnailData) {
       const thumbBuffer = Buffer.from(thumbnailData, 'base64')
-      const thumbFilename = `${Date.now()}-${userName.replace(/\s+/g, '_')}.jpg`
+      const thumbFilename = `${Date.now()}-${safeName}.jpg`
       const { error: thumbError } = await supabase.storage
         .from('album-thumbnails')
         .upload(thumbFilename, thumbBuffer, { contentType: 'image/jpeg' })

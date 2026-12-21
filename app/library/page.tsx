@@ -6,6 +6,7 @@ import { Environment, OrthographicCamera } from '@react-three/drei'
 import * as THREE from 'three'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { BinderRings, BookGroup, CoverOverlay, Page } from '../components/BookComponents'
+import { smallImage } from '@/lib/img'
 
 type Album = {
   id: number
@@ -18,6 +19,9 @@ type Album = {
   tint_color: string
   image_url: string
 }
+
+// How many pages either side of the open one are kept built (and their photos loaded).
+const PAGE_WINDOW = 3
 
 const PALETTE = ['#545454', '#FFFD82', '#6BA292', '#FF0000', '#C49BBB', '#555358', '#EFC88B', '#A0D2DB', '#63A375']
 
@@ -184,6 +188,14 @@ function CollectiveLibraryContent() {
       .then(d => { setAlbums(d.albums ?? []); setLoading(false) })
       .catch(() => setLoading(false))
   }, [])
+
+  // Fetch the next few photos ahead of the reader so each page turn shows its photo at once.
+  useEffect(() => {
+    for (let i = currentLeafIndex; i < Math.min(albums.length, currentLeafIndex + 6); i++) {
+      const img = new Image()
+      img.src = smallImage(albums[i].image_url)
+    }
+  }, [currentLeafIndex, albums])
 
   // Background is now static (/background.png) — see backgroundUrl declared above.
   // The random-thumbnail fetch that lived here has been removed.
@@ -382,6 +394,11 @@ function CollectiveLibraryContent() {
                 {/* One leaf per submitted album — image-only, same paper/translucent treatment as leaf-3 */}
                 {albums.map((album, i) => {
                   const leafIndex = i + 1
+                  // Only build the pages near the one being read. All 100+ pages used to be
+                  // built at once, each downloading its full-size photo, which is why the
+                  // album was slow to open and photos appeared late.
+                  if (Math.abs(leafIndex - currentLeafIndex) > PAGE_WINDOW) return null
+                  const photo = smallImage(album.image_url)
                   return (
                     <Page
                       key={album.id ?? leafIndex}
@@ -396,7 +413,7 @@ function CollectiveLibraryContent() {
                       // 3D meshes blend correctly with the translucent cover via WebGL alpha, which is
                       // why the image used to "peek through". Once the user opens the book past the cover,
                       // we drop back to null so the HTML <img> layout takes over without visual conflict.
-                      imagePlaneData={leafIndex === 1 && currentLeafIndex < leafIndex ? album.image_url : null}
+                      imagePlaneData={leafIndex === 1 && currentLeafIndex < leafIndex ? photo : null}
                       isMockImage={false}
                       // Match the HTML <img> frame: container at left:45% / top:50%, width 65% / aspect 7:5.
                       // In world units (100 CSS px ≈ 1 world unit, leaf-face centered on Page-local 3.05,0):
@@ -545,8 +562,10 @@ function CollectiveLibraryContent() {
                               '0 0 50px 24px rgba(255, 255, 255, 0.9)',
                           }}>
                             <img
-                              src={album.image_url}
+                              src={photo}
                               alt=""
+                              // If the small version can't be made, fall back to the original.
+                              onError={e => { if (e.currentTarget.src !== album.image_url) e.currentTarget.src = album.image_url }}
                               crossOrigin="anonymous"
                               style={{
                                 width: '100%',

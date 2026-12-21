@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useEffect, useMemo, useState, createContext, useContext } from 'react'
+import { useRef, useEffect, useLayoutEffect, useMemo, useState, createContext, useContext } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html, RoundedBox, useTexture } from '@react-three/drei'
 import * as THREE from 'three'
@@ -991,7 +991,7 @@ export function PreviewCycler({ frames }: { frames: string[] }) {
             opacity: 0,
             transition: 'opacity 0.3s ease',
           }}>
-            fetching interpretation{dots}
+            developing image{dots}
           </div>
         </Html>
 
@@ -1226,6 +1226,13 @@ export function PreviewCycler({ frames }: { frames: string[] }) {
   
     const hasInset = !!(backingInsetX || backingInsetY)
     const targetRotation = index < currentIndex ? -Math.PI : 0
+
+    // A page that mounts already-turned (e.g. /library mounting pages lazily as the visitor
+    // goes back) must start in its turned position, not animate a flip from the right.
+    useLayoutEffect(() => {
+      if (group.current) group.current.rotation.y = targetRotation
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
   
     useFrame(({ camera }, delta) => {
       if (!group.current) return
