@@ -8,14 +8,21 @@ export async function GET(request) {
     return Response.json({ error: 'Missing job_id' }, { status: 400 });
   }
 
-  const modalRes = await fetch(
-    `${process.env.COMFYUI_HOST}/status/${encodeURIComponent(job_id)}`
-  );
-
-  if (!modalRes.ok) {
-    return Response.json({ error: 'Status check failed' }, { status: 500 });
+  if (!process.env.COMFYUI_HOST) {
+    return Response.json({ status: 'error', error: 'COMFYUI_HOST not set' }, { status: 500 });
   }
 
-  return Response.json(await modalRes.json());
+  try {
+    const host = process.env.COMFYUI_HOST.replace(/\/+$/, '');
+    const modalRes = await fetch(`${host}/status/${encodeURIComponent(job_id)}`, { cache: 'no-store' });
+    if (!modalRes.ok) {
+      return Response.json({ status: 'error', error: `Modal status ${modalRes.status}` }, { status: 502 });
+    }
+    return Response.json(await modalRes.json());
+  } catch (e) {
+    // A dropped poll shouldn't kill the generation: report pending so the client polls again.
+    console.error('[status] fetch failed:', e);
+    return Response.json({ status: 'pending' });
+  }
 }
 

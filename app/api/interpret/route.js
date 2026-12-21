@@ -1,10 +1,6 @@
-import Anthropic from '@anthropic-ai/sdk'
+import { getClaude, CLAUDE_MODEL } from '@/lib/ai'
 
 export const maxDuration = 30
-
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY || '',
-})
 
 const SYSTEM_PROMPTS = {
   memory1: [
@@ -51,8 +47,8 @@ export async function POST(request) {
       try {
         send({ type: 'start' })
 
-        const response = await anthropic.messages.stream({
-          model: 'claude-haiku-4-5-20251001',
+        const response = getClaude().messages.stream({
+          model: CLAUDE_MODEL,
           max_tokens: 512,
           system: systemPrompt,
           messages: [{ role: 'user', content: memory }],

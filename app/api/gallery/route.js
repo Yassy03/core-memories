@@ -1,12 +1,11 @@
-import { createClient } from '@supabase/supabase-js'
+import { getSupabase } from '@/lib/supabase'
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-)
+// New images are added all the time, so never serve a cached list.
+export const dynamic = 'force-dynamic'
 
 export async function GET() {
   try {
+    const supabase = getSupabase()
     const { data, error } = await supabase.storage
       .from('album-images')
       .list('', { limit: 1000, sortBy: { column: 'created_at', order: 'desc' } })

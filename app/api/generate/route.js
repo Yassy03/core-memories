@@ -1,4 +1,4 @@
-import { generateText } from "@/lib/llm";
+import { claudeText } from "@/lib/ai";
 import workflow from './workflow.json'
 
 export const maxDuration = 60
@@ -27,7 +27,7 @@ export async function POST(request) {
       return Response.json({ error: "Missing memory" }, { status: 400 });
     }
 
-    const raw = await generateText('generate', SCENE_SYSTEM, memory);
+    const raw = await claudeText(SCENE_SYSTEM, memory, 200);
     const sceneDescription = raw
       .trim()
       .replace(/\n/g, ', ')
@@ -39,7 +39,8 @@ export async function POST(request) {
       return Response.json({ error: "COMFYUI_HOST not set" }, { status: 500 });
     }
 
-    const modalRes = await fetch(`${process.env.COMFYUI_HOST}/generate`, {
+    const host = process.env.COMFYUI_HOST.replace(/\/+$/, '');
+    const modalRes = await fetch(`${host}/generate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(buildWorkflow(finalPrompt)),

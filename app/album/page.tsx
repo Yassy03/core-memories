@@ -437,7 +437,6 @@ export default function CoreMemories() {
     ]
   }, [tintColor])
   const [submitStatus, setSubmitStatus] = useState<'idle' | 'submitting' | 'done' | 'error'>('idle')
-  const [latestImage, setLatestImage] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const [currentLeafIndex, setCurrentLeafIndex] = useState(0)
@@ -652,21 +651,6 @@ useEffect(() => {
     return () => window.removeEventListener('keydown', onEsc)
   }, [imageHoverVisible])
 
-  useEffect(() => {
-    async function checkGallery() {
-      try {
-        const res = await fetch('/api/gallery')
-        const data = await res.json()
-        if (data.images?.length > 0) {
-          setLatestImage(data.images[0])
-        }
-      } catch (e) {
-        console.error('Gallery fetch failed:', e)
-      }
-    }
-    checkGallery()
-  }, [])
-
   function submitName() {
     if (!nameInput.trim()) return
     setUserName(nameInput.trim())
@@ -840,10 +824,6 @@ function startDrip(index: number) {
     if (submitStatus !== 'idle') return
     setSubmitStatus('submitting')
   
-    // extract just the filename from the path e.g. /image/1234.png → 1234.png
-    const imageFilename = image0.data ? `${Date.now()}.png` : null
-    const modalImagePath = latestImage // this is already like /image/1234.png
-    const filename = modalImagePath?.replace('/image/', '')
   
     try {
       const res = await fetch('/api/submit', {
@@ -855,7 +835,7 @@ function startDrip(index: number) {
           memoryText: memory0,
           interpretationText: interp0.text,
           responseText: response0,
-          // Gemini's scene description shown under the final image on leaf-3.
+          // Scene description shown under the final image on leaf-3.
           sceneDescription: sceneDesc0,
           tintColor,
           imageData: image0.data,

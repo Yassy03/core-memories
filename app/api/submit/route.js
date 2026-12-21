@@ -1,13 +1,10 @@
-import { createClient } from '@supabase/supabase-js'
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-)
+import { getSupabase } from '@/lib/supabase'
 
 export const maxDuration = 60
 
 export async function POST(request) {
+  try {
+    const supabase = getSupabase()
     const { userName, birthYear, memoryText, interpretationText, responseText, sceneDescription, tintColor, imageData, thumbnailData } = await request.json()
 
     // convert base64 directly to buffer — no Modal fetch needed
@@ -60,4 +57,8 @@ export async function POST(request) {
     }
   
     return Response.json({ success: true, imageUrl: publicUrl })
+  } catch (e) {
+    console.error('[submit] ERROR:', e)
+    return Response.json({ error: e instanceof Error ? e.message : 'Submit failed' }, { status: 500 })
   }
+}
