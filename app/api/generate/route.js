@@ -3,12 +3,11 @@ import { buildWorkflow, comfyHost, wrapPrompt } from '@/lib/comfy'
 
 export const maxDuration = 60
 
-// Two short sentences at most: the caption sits beside the photo in the album, and a
-// compact description also gives the image model a clearer subject.
+// Original wording, unchanged: this text shapes the image prompt, so it stays as it was.
 const SCENE_SYSTEM = `You are a prompt generator for an image model, your job is to interpret a subjective memory into a scene.
-Describe the scene the picture taker would be looking at if an image was taken at the place this memory took place. Describe it in simple terms.
-No flowery language, just the things you would see and where you would see them. Do not include the person having the memory in the description, just the scene.
-No first person. Keep it very short and simple: at most two sentences and 35 words. Output only the description.`
+    Describe the scene the picture taker would be looking at if an image was taken at the place this memory took place. Describe it in simple terms.
+    No flowery language, just the things you would see and where you would see them. Do not include the person having the memory in the description, just the scene.
+    No first person. Keep it very short and simple.`
 
 function tidy(text) {
   return text.trim().replace(/\n/g, ', ').replace(/\s+/g, ' ')
@@ -22,7 +21,7 @@ export async function POST(request) {
     }
 
     const host = comfyHost()
-    const sceneDescription = tidy(await claudeText(SCENE_SYSTEM, memory.slice(0, 2000), 120))
+    const sceneDescription = tidy(await claudeText(SCENE_SYSTEM, memory, 300))
     if (!sceneDescription) {
       return Response.json({ error: 'Empty scene description' }, { status: 502 })
     }
